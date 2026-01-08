@@ -2,6 +2,7 @@ import type { NextConfig } from 'next'
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  output: 'standalone', // Enable standalone output for Docker
   images: {
     domains: [],
     unoptimized: true, // For static exports or if you don't want Next.js image optimization
