@@ -1,0 +1,69 @@
+name: "Terraform Plan"
+
+on:
+  pull_request:
+    paths:
+      - "terraform/**"
+      - ".github/workflows/terraform-*.yml"
+
+env:
+  TF_CLOUD_ORGANIZATION: ${{ vars.TF_ORGANIZATION }}
+  TF_API_TOKEN: ${{ secrets.TF_API_TOKEN }}
+  CONFIG_DIRECTORY: "./terraform"
+
+jobs:
+  terraform:
+    name: "Terraform Plan - Production"
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # https://github.com/hashicorp/tfc-workflows-github/issues/10
+      - name: Generate environment wise auto.tfvars
+        working-directory: ${{ env.CONFIG_DIRECTORY }}
+        run: cp environments/production.tfvars production.auto.tfvars
+
+      - name: Upload Configuration
+        uses: hashicorp/tfc-workflows-github/actions/upload-configuration@v1.0.0
+        id: plan-upload
+        with:
+          workspace: psychadelics-ai-production
+          directory: ${{ env.CONFIG_DIRECTORY }}
+          speculative: true
+
+      - name: Create Plan Run
+        uses: hashicorp/tfc-workflows-github/actions/create-run@v1.0.0
+        id: plan-run
+        with:
+          workspace: psychadelics-ai-production
+          configuration_version: ${{ steps.plan-upload.outputs.configuration_version_id }}
+          plan_only: true
+
+      - name: Fetch Terraform Plan Details and Extract Plan Output
+        env:
+          PLAN_ID: ${{ steps.plan-run.outputs.plan_id }}
+        run: |
+          curl -s -L \
+            --header "Authorization: Bearer $TF_API_TOKEN" \
+            --header "Content-Type: application/vnd.api+json" \
+            "https://app.terraform.io/api/v2/plans/$PLAN_ID/json-output" \
+            -o plan-production.json
+
+      - name: Post Terraform Plan Comment
+        uses: liatrio/terraform-change-pr-commenter@v1.14.0
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          json-file: plan-production.json
+          hide-previous-comments: true
+          expand-comment: true
+          comment-header: "Terraform Plan for production"
+          comment-footer: |
+            🔗 View Plan Run in Terraform Cloud:
+            <a href="${{ steps.plan-run.outputs.run_link }}">${{ steps.plan-run.outputs.run_link }}</a>
+
